@@ -52,6 +52,12 @@ impl WeaponProgress {
         (self.hp as f32 / WEAPON_MAX_HP as f32).clamp(0.0, 1.0)
     }
 
+    /// Attack speed starts at 100 and drops by 5 per level gained, floored at 25.
+    pub fn attack_speed(&self) -> f32 {
+        let lost = (self.level.saturating_sub(1) as f32) * 5.0;
+        (100.0 - lost).max(25.0)
+    }
+
     /// Converts the persistent sword into in-battle stats.
     pub fn stats(&self, element: Element) -> WeaponStats {
         let mut s = element.base_stats();
@@ -60,7 +66,9 @@ impl WeaponProgress {
         let heaviness = 1.0 + (self.length_bonus + self.width_bonus) * 0.25;
         s.range *= 1.0 + self.length_bonus;
         s.crit += self.width_bonus * 0.10;
-        s.attack_interval *= heaviness;
+        // Attack speed 100 = 0.28s interval, 25 = 0.85s interval.
+        let speed = self.attack_speed();
+        s.attack_interval = (1.15 - (speed / 100.0) * 0.87) * heaviness;
         s
     }
 }

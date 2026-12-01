@@ -13,7 +13,7 @@ const GRAVITY: f32 = 60.0;
 const JUMP_VELOCITY: f32 = 26.0;
 const MAX_HP: f32 = 500.0;
 const CLOUD_PLATFORMS: [(f32, f32); 3] = [(6.0, 34.0), (40.0, 60.0), (66.0, 94.0)];
-const LAVA_POOL: (f32, f32) = (42.0, 58.0);
+pub const LAVA_POOLS: [(f32, f32); 2] = [(25.0, 40.0), (60.0, 75.0)];
 
 #[derive(Clone, Copy, Default)]
 pub struct InputState {
@@ -90,6 +90,15 @@ pub struct Floater {
     pub color: Color,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct LavaParticle {
+    pub x: f32,
+    pub y: f32,
+    pub vy: f32,
+    pub life: f32,
+    pub size: f32,
+}
+
 struct Ai {
     jump_timer: f32,
 }
@@ -101,6 +110,7 @@ pub struct Battle {
     pub time: f32,
     pub log: Vec<String>,
     pub floats: Vec<Floater>,
+    pub lava_particles: Vec<LavaParticle>,
     pub finished: bool,
     pub winner: Option<usize>,
     ai: Ai,
@@ -121,6 +131,7 @@ impl Battle {
             time: 0.0,
             log: Vec::new(),
             floats: Vec::new(),
+            lava_particles: Vec::new(),
             finished: false,
             winner: None,
             ai: Ai { jump_timer: 0.0 },
@@ -174,6 +185,8 @@ impl Battle {
             f.y += dt * 6.0;
         }
         self.floats.retain(|f| f.life > 0.0);
+
+        self.update_lava(dt);
 
         if self.finished {
             return;
@@ -389,6 +402,10 @@ impl Battle {
 
         // Blocking (strengths strengthen the guard, Nature guards best).
         let blocking = d.block && d.stun <= 0.0 && d.attack_anim <= 0.0;
+        let mut knock = if crit { 14.0 } else { 9.0 };
+        if a.element == Element::Earth {
+            knock += 2.5;
+        }
         if blocking {
             let mut reduction = d.stats.block;
             if d.element.matchup_against(a.element) == Matchup::Strong {
@@ -402,15 +419,26 @@ impl Battle {
             }
             reduction = reduction.clamp(0.05, 0.95);
             dmg *= 1.0 - reduction;
+            knock *= 0.35;
         }
         if crit {
             dmg *= 1.75;
         }
         dmg = dmg.max(0.5);
 
+        let knock_dir = if (d.x - a.x).abs() < 0.1 {
+            a.facing.signum()
+        } else {
+            (d.x - a.x).signum()
+        };
+        let hitstun = if blocking { 0.08 } else { 0.18 };
+
         {
             let d = self.fighter_mut(di);
             d.hp = (d.hp - dmg).max(0.0);
+            d.vx = knock_dir * knock;
+            d.vy = d.vy.max(3.0);
+            d.stun = d.stun.max(hitstun);
         }
         {
             let a = self.fighter_mut(ai);
@@ -511,7 +539,7 @@ impl Battle {
         } else if d.element == Element::Water {
             {
                 let d = self.fighter_mut(di);
-                d.stun = d.stun.max(1.5 * power.min(1.5));
+                d.stun = d.stun.max(1.25 * power.min(1.5));
             }
             self.spawn_float("MUD!".into(), d.x, d.y + 13.0, Color::Rgb(150, 110, 60));
             self.log(format!("Mud freezes {} in place!", d.element.name()));
@@ -560,7 +588,7 @@ impl Battle {
             let d = self.fighter_mut(di);
             d.hp = (d.hp - bolt).max(0.0);
             if paralyze {
-                d.stun = d.stun.max(1.0);
+                d.stun = d.stun.max(1.5);
             }
         }
         self.spawn_float(
@@ -662,13 +690,12 @@ impl Battle {
         if self.field == Battlefield::Sea && ai.element != Element::Water && ai.grounded {
             input.jump = true;
         }
-        // In lava, leap the molten pool instead of wading through it.
+        // In lava, leap molten pools instead of wading through them.
         if self.field == Battlefield::Lava
             && ai.element != Element::Fire
             && ai.grounded
             && self.ai.jump_timer <= 0.0
-            && ((ai.x > LAVA_POOL.1 && ai.x < LAVA_POOL.1 + 4.0)
-                || (ai.x < LAVA_POOL.0 && ai.x > LAVA_POOL.0 - 4.0))
+            && near_lava_edge(ai.x)
         {
             self.ai.jump_timer = 1.0;
             input.jump = true;
@@ -749,13 +776,51 @@ impl Battle {
         (BATTLE_TIME_LIMIT - self.time).max(0.0)
     }
 
+    fn update_lava(&mut self, dt: f32) {
+        for p in &mut self.lava_particles {
+            p.vy -= GRAVITY * dt;
+            p.y += p.vy * dt;
+            p.x += (self.time * 1.7 + p.y * 0.2).sin() * dt * 0.8;
+            p.life -= dt;
+        }
+        self.lava_particles
+            .retain(|p| p.life > 0.0 && p.y > GROUND_Y - 1.5);
+
+        if self.field != Battlefield::Lava {
+            return;
+        }
+        let mut rng = rand::rng();
+        for (lo, hi) in LAVA_POOLS {
+            let count = rng.random_range(1..=3);
+            for _ in 0..count {
+                self.lava_particles.push(LavaParticle {
+                    x: rng.random_range(lo..hi),
+                    y: GROUND_Y + rng.random_range(0.0..0.6),
+                    vy: rng.random_range(10.0..22.0),
+                    life: rng.random_range(0.35..0.9),
+                    size: rng.random_range(0.35..0.9),
+                });
+            }
+        }
+    }
+
     pub fn player_won(&self) -> bool {
         self.winner == Some(0)
     }
 }
 
+pub fn lava_pools() -> &'static [(f32, f32)] {
+    &LAVA_POOLS
+}
+
 fn in_lava(x: f32) -> bool {
-    x > LAVA_POOL.0 && x < LAVA_POOL.1
+    LAVA_POOLS.iter().any(|(lo, hi)| x > *lo && x < *hi)
+}
+
+fn near_lava_edge(x: f32) -> bool {
+    LAVA_POOLS
+        .iter()
+        .any(|(lo, hi)| (x > *lo - 4.0 && x < *lo) || (x > *hi && x < *hi + 4.0))
 }
 
 pub fn cloud_platforms() -> &'static [(f32, f32)] {

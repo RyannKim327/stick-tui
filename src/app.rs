@@ -173,7 +173,7 @@ impl App {
             KeyCode::Down | KeyCode::Char('s') => {
                 self.held.down = HOLD_TIME;
             }
-            KeyCode::Char('k') => {
+            KeyCode::Char('u') | KeyCode::Char('i') => {
                 self.held.block = HOLD_TIME;
             }
             KeyCode::Up | KeyCode::Char('w') => {
@@ -181,7 +181,7 @@ impl App {
                     self.pending_jump = true;
                 }
             }
-            KeyCode::Char('j') => {
+            KeyCode::Char('j') | KeyCode::Char('k') => {
                 if pressed {
                     self.pending_attack = true;
                 }
@@ -197,7 +197,7 @@ impl App {
             KeyCode::Left | KeyCode::Char('a') => self.held.left = 0.0,
             KeyCode::Right | KeyCode::Char('d') => self.held.right = 0.0,
             KeyCode::Down | KeyCode::Char('s') => self.held.down = 0.0,
-            KeyCode::Char('k') => self.held.block = 0.0,
+            KeyCode::Char('u') | KeyCode::Char('i') => self.held.block = 0.0,
             _ => {}
         }
     }
@@ -207,7 +207,7 @@ impl App {
             KeyCode::Left | KeyCode::Char('a') => self.held.left = HOLD_TIME,
             KeyCode::Right | KeyCode::Char('d') => self.held.right = HOLD_TIME,
             KeyCode::Down | KeyCode::Char('s') => self.held.down = HOLD_TIME,
-            KeyCode::Char('k') => self.held.block = HOLD_TIME,
+            KeyCode::Char('u') | KeyCode::Char('i') => self.held.block = HOLD_TIME,
             _ => {}
         }
     }

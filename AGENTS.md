@@ -43,7 +43,7 @@ There is menu like choosing characters with specific type of weapon.
   - Passive: 
   * It can cause earthquake
   * While in earthquake, an opponent may not move or stucked in place
-  * If the opponent is water, it may cause mud that may able to freeze the opponent by 1.5s
+  * If the opponent is water, it may cause mud that may able to freeze the opponent by 1.25s
 
   - Weakness:
   * Air
@@ -182,10 +182,12 @@ they don't need to jump always. They may able to float, as for the fire and lava
 
 
 ### Controls
+The controls must be case insensitve
+
 W - Up
 A - Left
 S - Down
 D - Right
 
-J - Attack
-K - Defense
+J & K - Attack
+U & I - Defense

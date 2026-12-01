@@ -7,7 +7,7 @@ use ratatui::widgets::canvas::{Canvas, Circle, Context, Line as CanvasLine};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use crate::app::{App, BattleResult, BattleState, Screen};
-use crate::battle::{Fighter, GROUND_Y, WORLD_H, WORLD_W, cloud_platforms};
+use crate::battle::{Fighter, GROUND_Y, WORLD_H, WORLD_W, cloud_platforms, lava_pools};
 use crate::battlefield::Battlefield;
 use crate::roster::WEAPON_MAX_HP;
 use crate::weapon::{ELEMENTS, Element};
@@ -200,9 +200,10 @@ fn draw_char_select(frame: &mut Frame, area: Rect, app: &App, cursor: usize) {
     detail.push(Line::from(hp_spans));
     detail.push(Line::from(Span::styled(
         format!(
-            "Level {}   Reach {:.1}   Crit {:.0}%   Guard {:.0}%",
+            "Level {}   Reach {:.1}   Spd {:.0}   Crit {:.0}%   Guard {:.0}%",
             progress.level,
             stats.range,
+            progress.attack_speed(),
             stats.crit * 100.0,
             stats.block * 100.0
         ),
@@ -305,6 +306,7 @@ fn draw_battle(frame: &mut Frame, area: Rect, state: &BattleState) {
             // bold shapes instead of thin dotted lines.
             ctx.marker(Marker::Quadrant);
             draw_ground(ctx, field);
+            draw_lava_particles(ctx, &state.battle.lava_particles);
             draw_fighter(ctx, &state.battle.p2);
             draw_fighter(ctx, &state.battle.p1);
             for f in &state.battle.floats {
@@ -346,7 +348,7 @@ fn draw_battle(frame: &mut Frame, area: Rect, state: &BattleState) {
     frame.render_widget(log, bottom[0]);
 
     let controls = Paragraph::new(Line::from(Span::styled(
-        " A/D move   W jump   S drop   J attack   K guard   Esc forfeit",
+        " A/D move   W jump   S drop   J/K attack   U/I guard   Esc forfeit",
         Style::default().fg(Color::DarkGray),
     )));
     frame.render_widget(controls, bottom[1]);
@@ -416,29 +418,43 @@ fn draw_ground(ctx: &mut Context, field: Battlefield) {
     let gy = GROUND_Y as f64;
     match field {
         Battlefield::Lava => {
-            ctx.draw(&CanvasLine {
-                x1: 0.0,
-                y1: gy,
-                x2: 42.0,
-                y2: gy,
-                color: Color::Rgb(110, 80, 60),
-            });
-            ctx.draw(&CanvasLine {
-                x1: 58.0,
-                y1: gy,
-                x2: 100.0,
-                y2: gy,
-                color: Color::Rgb(110, 80, 60),
-            });
-            for i in 0..5 {
-                let y = gy - (i as f64) * 0.5;
+            let mut segments: Vec<(f64, f64)> = vec![(0.0, WORLD_W as f64)];
+            for (lo, hi) in lava_pools() {
+                let mut next = Vec::new();
+                for (s, e) in &segments {
+                    if *hi as f64 <= *s || *lo as f64 >= *e {
+                        next.push((*s, *e));
+                    } else {
+                        if *lo as f64 > *s {
+                            next.push((*s, *lo as f64));
+                        }
+                        if (*hi as f64) < *e {
+                            next.push((*hi as f64, *e));
+                        }
+                    }
+                }
+                segments = next;
+            }
+            for (s, e) in segments {
                 ctx.draw(&CanvasLine {
-                    x1: 42.0,
-                    y1: y,
-                    x2: 58.0,
-                    y2: y,
-                    color: Color::Rgb(240, 90 + i * 15, 30),
+                    x1: s,
+                    y1: gy,
+                    x2: e,
+                    y2: gy,
+                    color: Color::Rgb(110, 80, 60),
                 });
+            }
+            for (lo, hi) in lava_pools() {
+                for i in 0..5 {
+                    let y = gy - (i as f64) * 0.5;
+                    ctx.draw(&CanvasLine {
+                        x1: *lo as f64,
+                        y1: y,
+                        x2: *hi as f64,
+                        y2: y,
+                        color: Color::Rgb(240, 90 + i * 15, 30),
+                    });
+                }
             }
         }
         Battlefield::Island => {
@@ -567,6 +583,25 @@ fn blob(ctx: &mut Context, x: f64, y: f64, radius: f64, color: Color) {
     });
 }
 
+fn draw_lava_particles(ctx: &mut Context, particles: &[crate::battle::LavaParticle]) {
+    for p in particles {
+        let c = if p.life > 0.45 {
+            Color::Rgb(255, 210, 80)
+        } else if p.life > 0.2 {
+            Color::Rgb(255, 130, 40)
+        } else {
+            Color::Rgb(220, 60, 20)
+        };
+        blob(ctx, p.x as f64, p.y as f64, p.size as f64, c);
+        ctx.draw(&CanvasLine {
+            x1: p.x as f64,
+            y1: p.y as f64,
+            x2: p.x as f64,
+            y2: (p.y - p.size * 1.5) as f64,
+            color: c,
+        });
+    }
+}
 fn draw_fighter(ctx: &mut Context, f: &Fighter) {
     let x = f.x as f64;
     let y = f.y as f64;
